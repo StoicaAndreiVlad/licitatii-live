@@ -1,9 +1,10 @@
 # ADR-0002 — Consistența ofertelor concurente (CON)
 
-- **Stare:** Propus (M1) — se confirmă după experimentele CON-1..CON-6 din M2
+- **Stare:** Acceptat (M2) — confirmat de testele CON-1..CON-6 (`server/tests/con.test.js`)
 - **Pachet:** CON
 - **Data:** 2026-11-22
 - **Revizuit:** Stoian Erik, 2026-11-22 — precizări la ordinea regulilor, ceasul ofertei și limitele indexului unic
+- **Revizuit:** Stoian Erik, M2 — coada de tranzacții de scriere (problema `SQLITE_BUSY`) și rezultatele experimentelor
 
 ## Problemă
 
@@ -24,10 +25,18 @@ Comparația detaliată: [packages/con-concurenta.md](../packages/con-concurenta.
 
 ## Decizie
 
-Combinație în straturi: **autorizare și validare înainte de tranzacție → tranzacție `IMMEDIATE` → evaluare cu funcția
-pură `evaluateBid` → `UPDATE` condiționat → indexuri unice parțiale `(auctionId, amount)` și `(auctionId, seq)` pentru
-ofertele acceptate → emitere eveniment după commit.**
+Combinație în straturi: **autorizare și validare înainte de tranzacție → coadă de tranzacții de scriere în proces →
+tranzacție `IMMEDIATE` → evaluare cu funcția pură `evaluateBid` → `UPDATE` condiționat → indexuri unice parțiale
+`(auctionId, amount)` și `(auctionId, seq)` pentru ofertele acceptate → emitere eveniment după commit.**
 
+- **Coada de tranzacții (adăugată în M2).** Sequelize deschide pentru fiecare tranzacție SQLite o conexiune nouă.
+  Două tranzacții `IMMEDIATE` simultane se ciocnesc la lock-ul de scriere, iar a doua primește `SQLITE_BUSY` (măsurat:
+  14 din 20 de tranzacții simultane eșuate; testul `write-transaction.test.js` reproduce problema). `PRAGMA busy_timeout`
+  nu rezolvă problema în Node: așteptarea blochează firele din pool-ul `libuv` (4 implicit), iar tranzacția care deține
+  lock-ul nu mai primește un fir ca să facă `COMMIT`. Soluția aleasă: `db.writeTransaction(work)` pune tranzacțiile de
+  scriere într-o coadă (un lanț de `Promise`), una după alta, în ordinea sosirii. Coada **nu înlocuiește** garanțiile din
+  baza de date (alternativa 5 singură a fost respinsă): `IMMEDIATE`, `UPDATE`-ul condiționat și indexurile unice rămân
+  și ar proteja datele și fără coadă — coada doar evită erorile `500`.
 - Regulile R1–R6 sunt într-o singură funcție pură, `evaluateBid(auction, { bidderId, amount, role }, now)`
   (`server/src/domain/bid-rules.js`), testată izolat (U-BID-1..7, U-VAL-1). Serviciul o apelează **în** tranzacție, pe
   licitația citită în aceeași tranzacție, cu `now = clock.now()` citit după obținerea lock-ului.
@@ -41,21 +50,30 @@ ofertele acceptate → emitere eveniment după commit.**
 Motive: corectitudine garantată de baza de date (nu de procesul Node), comportament determinist, cod apropiat de cel din
 seminarul 7, portabilitate a `UPDATE`-ului condiționat către alte SGBD-uri.
 
-## Experiment / test (planificat)
+## Experiment / test (rezultate M2)
 
-- U-BID-1..7, U-VAL-1: regulile pure, inclusiv limita exactă `now = endsAt` (respinsă) și ordinea codurilor — **implementat în M1**.
-- CON-1/CON-2: 20 oferte simultane la același preț, repetat de 30 de ori → 1×`201`, 19×`409`, zero `5xx`; DB: exact 1 `ACCEPTED`.
-- CON-3: 100 oferte de la 20 licitatori → I1–I5 verificate din DB.
-- CON-4: oferte la limita termenului, concurente cu planificatorul → nicio ofertă acceptată după `endsAt`.
-- CON-5: aceeași sarcină pe varianta nesigură → defectul este reprodus.
-- CON-6: eroare injectată în mijlocul tranzacției → rollback complet.
-- Măsurare: latența p95 a `POST bid` la 5 / 20 / 50 licitatori, pentru a cuantifica costul serializării.
+Toate scenariile rulează cu `npm test` (fișierul `server/tests/con.test.js`), pe o bază SQLite temporară.
+
+| Test | Rezultat M2 |
+|---|---|
+| U-BID-1..7, U-VAL-1 | regulile pure, inclusiv limita exactă `now = endsAt` — trec (M1) |
+| CON-1 | 20 oferte simultane la 1050 → 1×`201`, 19×`409 BID_TOO_LOW`, zero `5xx`; DB: 1 `ACCEPTED`, 19 `REJECTED` cu motiv, `version` +1 — **trece** |
+| CON-2 | CON-1 repetat de 30 de ori (600 de cereri) — **30/30** |
+| CON-3 | 100 oferte (20 × 5, seed fix) → sume strict crescătoare după `seq`, nr. `201` = nr. `ACCEPTED` noi, I1–I7 respectate — **trece** |
+| CON-4 | ceas injectat care trece de `endsAt` în timpul rafalei → nicio ofertă acceptată după `endsAt`, restul `409 AUCTION_CLOSED`, liderul = oferta maximă — **trece**; închiderea de către planificator este verificată în testul planificatorului |
+| CON-5 | varianta nesigură (`unsafe-place-bid.js`) → toate cele 20 de cereri trec de verificare, liderul din licitație nu mai corespunde ofertei acceptate (I5 încălcată) — **defect reprodus** |
+| CON-6 | eroare injectată între `UPDATE` și `INSERT` → rollback complet (preț, lider, `version` neschimbate, nicio ofertă nouă) — **trece** |
+| I4 | o ofertă acceptată la aceeași sumă oprită de indexul unic → `409`, nu `500` — **trece** |
+
+- Măsurare (M3): latența p95 a `POST bid` la trei niveluri de încărcare, pentru a cuantifica costul serializării.
 
 ## Consecințe și limite
 
 - (+) Integritatea nu depinde de interfață sau de un singur proces.
 - (+) Istoricul conține și ofertele respinse (util pentru verificare și demonstrație).
 - (−) SQLite serializează toate scrierile: debitul total de oferte este plafonat; se măsoară în [capacity.md](../capacity.md).
+- (−) Coada este în memoria procesului: funcționează pentru un singur proces Node (ipoteza proiectului). Cu mai multe
+  procese, corectitudinea rămâne (o asigură baza de date), dar ar reapărea erorile `SQLITE_BUSY` sub sarcină.
 - (−) Scrierea ofertelor respinse crește volumul de scrieri sub sarcină; dacă devine blocaj, se poate renunța la persistarea lor (decizie documentată).
 - (−) `IMMEDIATE` este specific SQLite; pe PostgreSQL s-ar folosi `SELECT … FOR UPDATE` sau doar `UPDATE`-ul condiționat.
 - (−) O cerere care așteaptă lock-ul peste `endsAt` este respinsă cu `AUCTION_CLOSED`, deși a ajuns la server înainte de

@@ -17,6 +17,7 @@
     "seed": "npm run seed -w server",
     "test": "npm test -w server",
     "coverage": "npm run coverage -w server",
+    "verify": "node load/verify-invariants.js",
     "build": "npm run build -w client",
     "start": "npm start -w server"
   },

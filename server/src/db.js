@@ -24,9 +24,22 @@ export async function createDatabase({ storage, logging = false, reset = false }
   await sequelize.query("PRAGMA foreign_keys = ON;");
   await sequelize.sync({ force: reset });
 
+  // Tranzacțiile de scriere rulează pe rând, în ordinea în care au fost cerute (ADR-0002).
+  // Sequelize deschide pentru fiecare tranzacție SQLite o conexiune nouă, iar două tranzacții IMMEDIATE
+  // pornite în același timp se ciocnesc la lock-ul de scriere: a doua primește SQLITE_BUSY (eroare 500).
+  // Coada din proces le pune una după alta; corectitudinea rămâne garantată de baza de date
+  // (BEGIN IMMEDIATE, UPDATE condiționat, indexuri unice), coada doar evită coliziunile.
+  let queue = Promise.resolve();
+  function writeTransaction(work) {
+    const result = queue.then(() => sequelize.transaction(work));
+    queue = result.catch(() => {}); // o tranzacție eșuată nu blochează tranzacțiile următoare
+    return result;
+  }
+
   return {
     sequelize,
     models,
+    writeTransaction,
     close: () => sequelize.close(),
   };
 }
