@@ -253,6 +253,11 @@ verifică JWT-ul și atașează `socket.data.user`; fără token valid → `conn
 | S → C | `auction:extended` *(opțional)* | `{ auctionId, seq, endsAt, serverTime }` | |
 | S → C | `lobby:auction` | `{ auctionId, seq, status, currentPrice, endsAt }` | camera `lobby` |
 
+Instantaneul din ack-ul `auction:join` are forma `{ type: "snapshot", ...licitația, version, minNextBid, leader, serverTime }`,
+adică exact ce așteaptă reducerul din client. `lobby:join` confirmă cu `{ ok: true }`; schimbările licitațiilor `DRAFT`
+nu se anunță în lobby. Evenimentele sunt publicate de rute și de planificator pe o magistrală internă (`EventEmitter`)
+**după** commit, iar gateway-ul (`server/src/realtime.js`) doar le trimite camerelor.
+
 **Reconciliere** (detalii în [packages/rtm-timp-real.md](packages/rtm-timp-real.md)): clientul păstrează `lastSeq` per licitație;
 aplică un eveniment doar dacă `seq === lastSeq + 1`; ignoră `seq ≤ lastSeq` (duplicat/vechi); la `seq > lastSeq + 1`
 (gol) sau după reconectare cere un instantaneu nou (`auction:join` din nou → `snapshot`) și completează istoricul cu
@@ -316,7 +321,8 @@ Detalii și alternative: [packages/con-concurenta.md](packages/con-concurenta.md
 - **Furnizor**: Frankfurter (cursuri BCE, gratuit, fără cheie). URL configurabil prin `RATES_BASE_URL`.
 - **Contract intern**: `getRates(base, symbols) → { base, rates: { EUR, USD }, fetchedAt, source, stale }`.
 - **Comportament**: timeout 2 s; cache în memorie 1 h; la eroare se servește ultima valoare cunoscută cu `stale: true`; fără cache → `503 RATES_UNAVAILABLE`, iar UI afișează doar prețul în RON.
-- **Simulator** (`RATES_PROVIDER=simulator`): răspunsuri deterministe și moduri de eroare (`timeout`, `500`, `malformed`) pentru teste și pentru cost zero.
+- **Simulator** (`RATES_PROVIDER=simulator`, implicit): răspunsuri deterministe și moduri de eroare (`timeout`, `error` = HTTP 500, `malformed`) pentru teste și pentru cost zero. Pentru furnizorul real: `RATES_PROVIDER=frankfurter` în `.env`.
+- **Implementare**: `server/src/rates.js` (serviciul și simulatorul), `server/src/routes/rates-router.js` (`GET /api/rates`), teste în `server/tests/rates.test.js`.
 - Nu se trimit date ale utilizatorilor către serviciul extern.
 
 ## 10. Planificatorul (ceasul serverului)
@@ -325,6 +331,9 @@ Detalii și alternative: [packages/con-concurenta.md](packages/con-concurenta.md
 - Fiecare tranziție este o tranzacție separată, cu `UPDATE … WHERE status = <stare așteptată>` → dacă două tick-uri se suprapun, doar unul reușește.
 - Invariantele nu depind de punctualitatea planificatorului: o ofertă după `endsAt` este respinsă chiar dacă licitația figurează încă `ACTIVE` (R3 se verifică la fiecare ofertă).
 - La pornirea serverului se închid imediat licitațiile expirate cât timp serverul a fost oprit.
+- **Implementare**: `server/src/scheduler.js`. Pornirea folosește aceeași funcție ca pornirea manuală (`changeAuctionStatus`, actorul `system`);
+  închiderea calculează rezultatul din ofertele acceptate din DB cu funcția pură `decideOutcome` (`server/src/domain/winner.js`)
+  și salvează `ENDED` cu `UPDATE … WHERE status = 'ACTIVE' AND version = ?`. Teste: `server/tests/scheduler.test.js`.
 
 ## 11. Mod producție
 
