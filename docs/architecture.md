@@ -1,7 +1,7 @@
 # Arhitectură — Licitații în timp real
 
-> Etapa **M1**: schiță de arhitectură, schema de date, contractul API și protocolul live.
-> Deciziile pentru pachete sunt în [packages/](packages/) și [adr/](adr/).
+> Etapa **M2**: arhitectura din M1 (schema de date, contractul API, protocolul live), actualizată după implementarea
+> backendului. Deciziile pentru pachete sunt în [packages/](packages/) și [adr/](adr/).
 
 ## 1. Vedere de ansamblu
 
@@ -59,9 +59,10 @@ flowchart LR
 | ORM / DB | Sequelize 6 + SQLite (`sqlite3`) | cerință; fără server de DB; WAL pentru citiri concurente |
 | Timp real | Socket.IO 4 | camere, reconectare automată, autentificare la handshake; vezi [ADR-0001](adr/0001-rtm-transport-si-reconciliere.md) |
 | Front-end | React + Vite, React Router | cerință |
-| Autentificare | `bcryptjs` + `jsonwebtoken`, cookie `httpOnly` | parole hash-uite, fără sesiuni pe server |
-| Validare | scheme `zod` pe server | mesaje coerente, o singură sursă pentru reguli de format |
-| Teste server | `node:test` + `supertest` + `c8` (coverage) | ca la seminarii; ESM nativ, fără configurare |
+| Autentificare | `bcryptjs` + `jsonwebtoken`, cookie `httpOnly` (citit cu `cookie-parser`) | parole hash-uite, fără sesiuni pe server |
+| Validare | funcții proprii în `server/src/validation.js` | ca la seminarii: verificări explicite, ușor de citit; câmpurile necunoscute sunt respinse. Am renunțat la `zod` (propus în M1): ar fi fost încă o bibliotecă pentru câteva verificări simple |
+| Securitate HTTP | `helmet` (antete), `express-rate-limit` (limitare la login) | antete sigure implicite; protecție contra ghicirii parolei |
+| Teste server | `node:test` + `supertest` + `socket.io-client` + `c8` (coverage) | ca la seminarii; ESM nativ, fără configurare; clienți Socket.IO reali în testele RTM |
 | Teste client | Vitest + Testing Library | integrat cu Vite |
 | E2E | Playwright | mai multe contexte de browser (organizator + 2 licitatori) |
 | Încărcare | Artillery (motor HTTP + Socket.IO) | suportă nativ Socket.IO; vezi [capacity.md](capacity.md) |
@@ -72,25 +73,35 @@ Dependențele se adaugă în momentul în care sunt folosite (scheletul M1 conț
 
 ```
 licitatii-live/
-├── server/                 API Express + Socket.IO + Sequelize
+├── server/                    API Express + Socket.IO + Sequelize
 │   ├── src/
-│   │   ├── app.js          creează aplicația Express (fără listen) – testabilă
-│   │   ├── server.js       pornește HTTP + Socket.IO + planificator
-│   │   ├── config.js       citește .env, valori implicite
-│   │   ├── db.js           conexiune Sequelize, PRAGMA-uri SQLite
-│   │   ├── models/         User, Item, Auction, Bid + asocieri
-│   │   ├── domain/         reguli pure (bid-rules, auction-states, winner)   [M2]
-│   │   ├── services/       tranzacții și orchestrare                          [M2]
-│   │   ├── routes/         rute REST                                          [M2]
-│   │   ├── realtime/       gateway Socket.IO                                  [M2]
-│   │   ├── integrations/   client curs valutar + simulator                    [M2]
-│   │   ├── errors.js       erori de domeniu → coduri HTTP
-│   │   └── seed.js         date sintetice deterministe
-│   └── tests/              unit / integration / con / rtm
-├── client/                 SPA React + Vite
-├── load/                   scenarii Artillery + verificare invariante         [M2/M3]
-├── e2e/                    teste Playwright                                   [M3]
-└── docs/                   documentație (acest folder)
+│   │   ├── app.js             creează aplicația Express (fără listen) – testabilă
+│   │   ├── server.js          pornește HTTP + Socket.IO + planificatorul
+│   │   ├── config.js          citește .env, valori implicite
+│   │   ├── db.js              conexiune Sequelize, PRAGMA-uri SQLite, coada writeTransaction
+│   │   ├── clock.js           ceasul serverului (injectabil în teste)
+│   │   ├── errors.js          AppError, erori 4xx, handler-ul central de erori
+│   │   ├── validation.js      validarea corpului și a parametrilor din query
+│   │   ├── models/            User, Item, Auction, Bid + asocieri și constrângeri
+│   │   ├── domain/            reguli pure: bid-rules, auction-states, winner
+│   │   ├── middleware/        auth.js: JWT din cookie, requireAuth, requireRole
+│   │   ├── routes/            rute REST: auth, items, auctions, bids, me, rates
+│   │   ├── auction-query.js   filtrarea, ordonarea și paginarea catalogului
+│   │   ├── auction-view.js    forma publică a unei licitații + evenimentul de stare
+│   │   ├── auction-status.js  tranzițiile de stare (manual și din planificator)
+│   │   ├── bid-service.js     plasarea tranzacțională a unei oferte (pachetul CON)
+│   │   ├── unsafe-place-bid.js  varianta fără tranzacție, doar pentru testul CON-5
+│   │   ├── scheduler.js       planificatorul: pornire și închidere la ceasul serverului
+│   │   ├── realtime.js        gateway-ul Socket.IO (pachetul RTM)
+│   │   ├── rates.js           curs valutar: Frankfurter + simulator, timeout și cache
+│   │   ├── text-search.js     căutare literală în titlu (instr)
+│   │   ├── invariants.js      verificarea invariantelor I1–I7 pe DB
+│   │   └── seed.js            date sintetice deterministe
+│   └── tests/                 câte un fișier pe resursă/pachet + unit/ (reguli pure)
+├── client/                    SPA React + Vite (reducerul live; paginile în M3)
+├── load/                      verify-invariants.js; scenarii Artillery în M3
+├── e2e/                       teste Playwright                                   [M3]
+└── docs/                      documentație (acest folder)
 ```
 
 ## 4. Modelul de date
@@ -187,9 +198,11 @@ Bază: `/api`. Format JSON. Autentificare: cookie `httpOnly` `token` (JWT). Cole
 | 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND` (inclusiv licitații `DRAFT` cerute de un licitator — nu dezvăluim existența) |
-| 409 | `EMAIL_TAKEN`, `ITEM_HAS_OPEN_AUCTION`, `ITEM_IN_USE`, `INVALID_TRANSITION`, `AUCTION_NOT_EDITABLE`, `AUCTION_HAS_BIDS`, `AUCTION_NOT_ACTIVE`, `AUCTION_CLOSED`, `BID_TOO_LOW`, `ALREADY_LEADING` |
+| 409 | `EMAIL_TAKEN`, `ITEM_HAS_OPEN_AUCTION`, `ITEM_IN_USE`, `INVALID_TRANSITION`, `AUCTION_NOT_EDITABLE`, `AUCTION_HAS_BIDS`, `AUCTION_NOT_ACTIVE`, `AUCTION_CLOSED`, `BID_TOO_LOW`, `ALREADY_LEADING`, `CONCURRENT_UPDATE` (licitația s-a schimbat între citire și scriere — se reîncearcă), `CONFLICT` (altă constrângere unică) |
+| 413 | `PAYLOAD_TOO_LARGE` (corp peste 20 KB) |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` (corp care nu este JSON — vezi CSRF în §8) |
 | 429 | `RATE_LIMITED` (autentificare) |
-| 502/503 | `RATES_UNAVAILABLE` |
+| 503 | `RATES_UNAVAILABLE` |
 | 500 | `INTERNAL_ERROR` (fără stack trace în răspuns) |
 
 ### Endpointuri
@@ -279,9 +292,9 @@ sequenceDiagram
     participant O as Alți clienți
 
     B->>API: POST /api/auctions/7/bids {amount}
-    API->>API: autentificare, rol bidder, validare zod
+    API->>API: autentificare, rol bidder, validarea sumei
     API->>S: placeBid(auctionId, bidderId, amount)
-    S->>DB: BEGIN IMMEDIATE (lock de scriere)
+    S->>DB: BEGIN IMMEDIATE (lock de scriere, prin coada writeTransaction)
     S->>DB: SELECT auction; now = clock.now()
     S->>S: evaluateBid(auction, {bidderId, amount, role}, now) (funcție pură)
     alt ofertă validă
@@ -305,16 +318,16 @@ Detalii și alternative: [packages/con-concurenta.md](packages/con-concurenta.md
 |---|---|
 | Parole | `bcryptjs`, cost 12; minimum 8 caractere; hash-ul nu iese din serviciul de autentificare |
 | Sesiune | JWT HS256 (expirare 8 h) în cookie `httpOnly`, `SameSite=Strict`, `Secure` în producție; secretul `JWT_SECRET` doar în `.env` |
-| CSRF | `SameSite=Strict` + rutele de scriere acceptă doar `Content-Type: application/json` |
+| CSRF | `SameSite=Strict` + orice cerere `/api` cu corp trebuie să fie `Content-Type: application/json` (altfel 415): un formular HTML de pe alt site nu poate trimite JSON |
 | CORS | în dezvoltare Vite face proxy → aceeași origine; în producție Express servește build-ul SPA → aceeași origine. CORS rămâne dezactivat; dacă e nevoie, doar `CLIENT_ORIGIN` din `.env`, cu `credentials: true` |
 | Autorizare | middleware `requireAuth` + `requireRole('admin'|'bidder')` pe fiecare rută; verificare pe obiect (licitator + `DRAFT` → 404; „ofertele mele” filtrate după `req.user.id`) |
 | WebSocket | autentificare la handshake; autorizare la fiecare `auction:join`; serverul nu acceptă evenimente de scriere de la client |
-| Validare | scheme `zod` pentru body/query/params; respingere câmpuri necunoscute; limite de lungime |
+| Validare | funcții proprii (`server/src/validation.js`) pentru body, query și id-urile din URL: câmpuri și parametri necunoscuți sau repetați → 400, tipuri stricte (`"100"` nu este număr), limite de lungime și de valori; validatorii și constrângerile din modele rămân a doua linie de apărare |
 | SQL | doar Sequelize (interogări parametrizate); orice interogare brută folosește `replacements` |
 | Date sensibile | răspunsurile nu conțin `passwordHash`, e-mailul altor utilizatori sau token-ul; jurnalele nu conțin corpul cererilor de autentificare |
 | Abuz | limitare de rată la `/api/auth/login` (ex. 10 încercări / 15 min / IP) |
 | Erori | handler central; `500` fără stack trace; detaliile tehnice doar în jurnalul serverului |
-| Antete | `helmet` (CSP permisiv doar pentru resursele proprii) |
+| Antete | `helmet` cu CSP implicit (doar resursele proprii); `upgrade-insecure-requests` este dezactivat ca demonstrația locală pe HTTP să funcționeze |
 
 ## 9. Integrarea externă — curs valutar
 

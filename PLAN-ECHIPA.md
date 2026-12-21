@@ -71,12 +71,34 @@ Revizuiri încrucișate: **Andrei → Erik**, **Erik → Tudor**, **Tudor → An
 
 | Membru | Responsabilitate | Teste |
 |---|---|---|
-| **Stoica Andrei-Vlad** | autentificare JWT + roluri, rutele pentru obiecte și licitații, tranziții + planificator, filtrare/ordonare/paginare | permisiuni, validare, tranziții, listări |
-| **Stoian Erik** | serviciul tranzacțional de ofertare (`POST /api/auctions/:id/bids`), varianta nesigură pentru demonstrație, `load/verify-invariants.js` | CON-1..6 |
-| **Stilpeanu Tudor** | gateway Socket.IO (camere, autentificare), clientul conectat la reducer, integrarea cu cursul valutar | RTM-1..7 |
+| **Stoica Andrei-Vlad** | autentificare JWT + roluri, validarea cererilor, obiecte (CRUD), catalogul de licitații (filtrare/ordonare/paginare), crearea/editarea și tranzițiile de stare, documentația și raportul de coverage | I-AUTH, I-PERM, I-ITEM, I-LIST, I-AUC, tranziții |
+| **Stoian Erik** | coada de tranzacții de scriere (`SQLITE_BUSY`), serviciul tranzacțional de ofertare (`POST /api/auctions/:id/bids`) și istoricul, varianta nesigură pentru demonstrație, „ofertele mele” și „câștigate”, `load/verify-invariants.js` | CON-1..6, I-BID, ofertele mele |
+| **Stilpeanu Tudor** | integrarea cu cursul valutar, planificatorul și desemnarea câștigătorului, gateway-ul Socket.IO (camere, autentificare), testul cu 20 de clienți | RTM-1..7, I-END, I-RATES, U-WIN |
 
 Funcțiile pure din M1 (`evaluateBid`, `canTransition`, `applyAuctionEvent`) sunt baza pe care fiecare își construiește
-partea în M2.
+partea în M2. Față de planul inițial, planificatorul a trecut la Tudor (el emite evenimentele live de stare), iar
+conectarea paginilor React la reducer rămâne pentru M3, împreună cu interfața.
+
+Ordinea în care intră commit-urile în `main` (fiecare commit trece `npm test`):
+
+| # | Membru | Commit |
+|---|---|---|
+| 1 | Andrei | `feat(auth): autentificare JWT în cookie httpOnly și roluri` |
+| 2 | Andrei | `feat(items): administrarea obiectelor (CRUD) cu filtrare și paginare` |
+| 3 | Andrei | `feat(auctions): catalog de licitații cu filtrare, ordonare și paginare; creare și editare` |
+| 4 | Andrei | `feat(auctions): tranzițiile de stare ale licitației (PUT /status)` |
+| 5 | Erik | `fix(db): coadă pentru tranzacțiile de scriere (SQLITE_BUSY la tranzacții simultane)` |
+| 6 | Erik | `feat(bids): serviciul tranzacțional de ofertare și istoricul ofertelor` |
+| 7 | Erik | `test(con): scenariile CON-1..CON-6 și varianta nesigură pentru demonstrație` |
+| 8 | Erik | `feat(me): ofertele mele, licitațiile câștigate și scriptul verify-invariants` |
+| 9 | Erik | `docs(con): rezultatele M2 ale pachetului CON și ADR-0002 acceptat` |
+| 10 | Erik | `fix(test): redenumire con.test.js (CON e nume rezervat pe Windows)` |
+| 11 | Tudor | `feat(rates): integrarea cu cursul valutar (Frankfurter + simulator local)` |
+| 12 | Tudor | `feat(scheduler): planificatorul licitațiilor și desemnarea câștigătorului` |
+| 13 | Tudor | `feat(realtime): gateway Socket.IO pentru licitațiile live` |
+| 14 | Tudor | `test(rtm): 20 de clienți live, 100 de oferte, reconectare și evenimente în altă ordine` |
+| 15 | Tudor | `docs(rtm): rezultatele M2 ale pachetului RTM, ADR-0001 acceptat, planificator și curs valutar` |
+| 16 | Andrei | `docs(m2): README, raport de coverage cu praguri, arhitectura și planul actualizate` |
 
 ## 5. Reguli
 
