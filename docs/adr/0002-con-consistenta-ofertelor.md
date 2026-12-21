@@ -1,6 +1,6 @@
 # ADR-0002 — Consistența ofertelor concurente (CON)
 
-- **Stare:** Acceptat (M2) — confirmat de testele CON-1..CON-6 (`server/tests/con.test.js`)
+- **Stare:** Acceptat (M2) — confirmat de testele CON-1..CON-6 (`server/tests/con-concurenta.test.js`)
 - **Pachet:** CON
 - **Data:** 2026-11-22
 - **Revizuit:** Stoian Erik, 2026-11-22 — precizări la ordinea regulilor, ceasul ofertei și limitele indexului unic
@@ -52,7 +52,7 @@ seminarul 7, portabilitate a `UPDATE`-ului condiționat către alte SGBD-uri.
 
 ## Experiment / test (rezultate M2)
 
-Toate scenariile rulează cu `npm test` (fișierul `server/tests/con.test.js`), pe o bază SQLite temporară.
+Toate scenariile rulează cu `npm test` (fișierul `server/tests/con-concurenta.test.js`), pe o bază SQLite temporară.
 
 | Test | Rezultat M2 |
 |---|---|
