@@ -8,6 +8,7 @@
 |---|---|---|
 | Claude Code (agent de codare) | M1: redactarea inițială a documentelor de analiză/design și a scheletului; revizuite de echipă | Stoica Andrei-Vlad |
 | Claude Code (agent de codare) | M1: propunere pentru `evaluateBid` și testele unitare, revizuirea textului CON / ADR-0002; diff inspectat și teste rulate de autor | Stoian Erik |
+| Claude Code (agent de codare) | M2: propunere de implementare pentru backend și teste, împărțită pe membri și pe commit-uri; fiecare membru inspectează diff-ul propriilor commit-uri și rulează `npm test` înainte de push | toată echipa |
 | Codex (VS Code / CLI) | _de completat dacă este folosit_ | |
 
 ## 2. Reguli de lucru ale echipei
