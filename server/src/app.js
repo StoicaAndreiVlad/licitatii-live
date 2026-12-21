@@ -11,6 +11,8 @@ import { createAuthRouter } from "./routes/auth-router.js";
 import { createBidsRouter } from "./routes/bids-router.js";
 import { createItemsRouter } from "./routes/items-router.js";
 import { createMeRouter } from "./routes/me-router.js";
+import { createRatesRouter } from "./routes/rates-router.js";
+import { createRatesService } from "./rates.js";
 
 // Creează aplicația Express fără a porni serverul, ca să poată fi testată cu supertest.
 // `events` anunță schimbările salvate ale licitațiilor („auction:status”, „bid:accepted”);
@@ -25,6 +27,7 @@ export function createApp({
   secureCookies = false,
   loginLimit = 10,
   events = new EventEmitter(),
+  rates = createRatesService({ provider: "simulator", clock }),
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -58,6 +61,7 @@ export function createApp({
   app.use("/api/auctions/:auctionId/bids", createBidsRouter({ db, clock, events, jwtSecret }));
   app.use("/api/auctions", createAuctionsRouter({ db, clock, events, jwtSecret }));
   app.use("/api/me", createMeRouter({ db, jwtSecret }));
+  app.use("/api/rates", createRatesRouter({ db, jwtSecret, rates }));
 
   app.use("/api", (_req, _res, next) => next(notFound()));
 

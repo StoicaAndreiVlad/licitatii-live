@@ -1,7 +1,9 @@
 import http from "node:http";
 import { createApp } from "./app.js";
+import { systemClock } from "./clock.js";
 import { assertProductionConfig, config } from "./config.js";
 import { createDatabase } from "./db.js";
+import { createRatesService } from "./rates.js";
 
 assertProductionConfig();
 if (!config.jwtSecret) {
@@ -10,8 +12,11 @@ if (!config.jwtSecret) {
 }
 
 const db = await createDatabase({ storage: config.databaseFile });
+// serviciul pentru cursul valutar (simulator sau Frankfurter)
+const rates = createRatesService({ provider: config.ratesProvider, baseUrl: config.ratesBaseUrl, clock: systemClock });
 const app = createApp({
   db,
+  rates,
   jwtSecret: config.jwtSecret,
   secureCookies: config.nodeEnv === "production",
   clientDist: config.nodeEnv === "production" ? config.clientDist : null,
