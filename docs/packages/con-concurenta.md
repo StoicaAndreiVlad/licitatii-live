@@ -2,7 +2,7 @@
 
 > Stare: **M2 – implementat și verificat** (CON-1..CON-6 trec). M3: măsurători de latență sub sarcină.
 > Decizie: [ADR-0002](../adr/0002-con-consistenta-ofertelor.md) · Reguli pure: [`server/src/domain/bid-rules.js`](../../server/src/domain/bid-rules.js) ·
-> Serviciu: [`server/src/bid-service.js`](../../server/src/bid-service.js) · Teste: [`server/tests/con.test.js`](../../server/tests/con.test.js)
+> Serviciu: [`server/src/bid-service.js`](../../server/src/bid-service.js) · Teste: [`server/tests/con-concurenta.test.js`](../../server/tests/con-concurenta.test.js)
 
 ## 1. Cerința injectată, aplicată temei
 
@@ -78,7 +78,7 @@ eșuează decide codul, astfel încât același input dă mereu același cod:
 Verificarea 4 respinge și o licitație încă `ACTIVE` în DB dar expirată (planificatorul nu a rulat încă) — termenul
 nu depinde de planificator. Cazurile sunt acoperite de testele U-BID-1..7 și U-VAL-1 (`server/tests/unit/bid-rules.test.js`).
 
-## 5. Verificări obligatorii (toate trec în M2 — `npm test`, fișierul `server/tests/con.test.js`)
+## 5. Verificări obligatorii (toate trec în M2 — `npm test`, fișierul `server/tests/con-concurenta.test.js`)
 
 | ID | Scenariu | Dovadă așteptată |
 |---|---|---|
@@ -95,7 +95,7 @@ Scriptul [`load/verify-invariants.js`](../../load/verify-invariants.js) (`npm ru
 
 ```bash
 npm test                                            # toate testele, inclusiv CON-1..CON-6
-node --test server/tests/con.test.js                # doar pachetul CON (≈ 5 s)
+node --test server/tests/con-concurenta.test.js                # doar pachetul CON (≈ 5 s)
 npm run seed && npm run verify                      # invariantele pe baza de demonstrație
 ```
 
