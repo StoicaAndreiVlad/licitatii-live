@@ -1,9 +1,11 @@
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import { createApp } from "./app.js";
 import { systemClock } from "./clock.js";
 import { assertProductionConfig, config } from "./config.js";
 import { createDatabase } from "./db.js";
 import { createRatesService } from "./rates.js";
+import { createScheduler } from "./scheduler.js";
 
 assertProductionConfig();
 if (!config.jwtSecret) {
@@ -12,18 +14,25 @@ if (!config.jwtSecret) {
 }
 
 const db = await createDatabase({ storage: config.databaseFile });
+// magistrala de evenimente folosită de rute și de planificator
+const events = new EventEmitter();
 // serviciul pentru cursul valutar (simulator sau Frankfurter)
 const rates = createRatesService({ provider: config.ratesProvider, baseUrl: config.ratesBaseUrl, clock: systemClock });
 const app = createApp({
   db,
+  events,
   rates,
   jwtSecret: config.jwtSecret,
   secureCookies: config.nodeEnv === "production",
   clientDist: config.nodeEnv === "production" ? config.clientDist : null,
 });
 
-// M2: Socket.IO se atașează la același server HTTP; planificatorul pornește aici.
 const server = http.createServer(app);
+
+// planificatorul pornește; primul tick închide licitațiile expirate cât timp serverul a fost oprit
+const scheduler = createScheduler({ db, clock: systemClock, events });
+await scheduler.tick();
+scheduler.start();
 
 server.listen(config.port, () => {
   console.log(`API pornit pe http://localhost:${config.port} (${config.nodeEnv})`);
@@ -33,6 +42,7 @@ let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
+  scheduler.stop();
   server.close();
   await db.close();
   process.exit(0);
