@@ -4,10 +4,16 @@ import { assertProductionConfig, config } from "./config.js";
 import { createDatabase } from "./db.js";
 
 assertProductionConfig();
+if (!config.jwtSecret) {
+  console.error("Lipsește JWT_SECRET. Copiați .env.example în .env.");
+  process.exit(1);
+}
 
 const db = await createDatabase({ storage: config.databaseFile });
 const app = createApp({
   db,
+  jwtSecret: config.jwtSecret,
+  secureCookies: config.nodeEnv === "production",
   clientDist: config.nodeEnv === "production" ? config.clientDist : null,
 });
 
