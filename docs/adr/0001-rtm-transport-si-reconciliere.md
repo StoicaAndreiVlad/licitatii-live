@@ -1,8 +1,9 @@
 # ADR-0001 — Transport live și reconcilierea stării (RTM)
 
-- **Stare:** Propus (M1) — se confirmă sau se revizuiește după experimentele din M2/M3
+- **Stare:** Acceptat (M2) — confirmat de testele RTM-1..RTM-7 (`server/tests/realtime.test.js`, `server/tests/rtm.test.js`); M3: test de încărcare
 - **Pachet:** RTM
 - **Data:** 2026-11-22
+- **Revizuit:** Stilpeanu Tudor, M2 — implementarea gateway-ului și rezultatele experimentelor
 
 ## Problemă
 
@@ -28,14 +29,24 @@ aplică doar `seq = lastSeq + 1`, ignoră duplicatele/evenimentele vechi și cer
 Motive principale: reconectare și heartbeat gata făcute, camere, middleware de autentificare, suport în Artillery pentru
 testul de încărcare, acoperit la curs. Corectitudinea nu depinde de garanțiile transportului, ci de `seq` + instantaneu.
 
-## Experiment / test (planificat)
+## Experiment / test (rezultate M2)
 
-- RTM-1: 20 clienți, 100 oferte → toți converg la starea din DB; p95 întârziere `commit → recepție` ≤ 300 ms.
-- RTM-2: reconectare forțată cu 3 oferte ratate → convergență.
-- RTM-3: evenimente permutate (`5, 7, 6, 6`) → `7` declanșează `needsResync` fără a fi aplicat, duplicatul `6` este ignorat, iar după instantaneu starea corespunde `seq = 7`, fără regres de stare.
-- RTM-4..6: autorizare la handshake, la `auction:join` și ignorarea mesajelor de scriere de la client.
+Implementare: [`server/src/realtime.js`](../../server/src/realtime.js). Evenimentele pleacă de pe magistrala internă
+`events` (Node `EventEmitter`), pe care rutele și planificatorul publică **după** commit; gateway-ul doar le trimite
+camerelor. Clienții din teste folosesc reducerul real din SPA (`client/src/auction/auction-reducer.js`).
 
-Rezultatele (tabele, grafice, comenzi de reproducere) se adaugă aici în M2/M3.
+| Test | Rezultat M2 |
+|---|---|
+| RTM-1 | 20 de clienți în aceeași cameră, 100 de oferte concurente → fiecare client primește toate evenimentele `bid:accepted`, iar starea finală = DB. Întârzierea `commit → recepție` (aceeași mașină, 4 vCPU): p50 ≈ 2 ms, p95 ≈ 3–5 ms, max < 5 ms — mult sub ținta de 300 ms |
+| RTM-2 | deconectare, 3 oferte ratate, reconectare → instantaneul aduce `version`, prețul și liderul din DB; istoricul se completează cu `GET …/bids?afterSeq=` |
+| RTM-3 | unit: `5, 7, 6, 6` (M1). Integrare: un client primește perechile de evenimente inversate → detectează golul, se resincronizează și ajunge la starea din DB fără regres |
+| RTM-4 | fără cookie, token expirat sau semnat cu alt secret → `connect_error` `UNAUTHENTICATED` |
+| RTM-5 | licitator → `auction:join` pe `DRAFT` → `{ ok: false, error: { code: "NOT_FOUND" } }`; organizatorul poate |
+| RTM-6 | `bid:accepted` / `bid:place` / `auction:status` trimise de client → ignorate, DB neschimbată, niciun broadcast |
+| RTM-7 | ofertă respinsă (`409`) → niciun eveniment |
+
+Reproducere: `node --test server/tests/realtime.test.js server/tests/rtm.test.js` (valorile de întârziere apar ca
+diagnostic în ieșirea testului). Testul comun de încărcare cu Artillery (motorul Socket.IO) rămâne pentru M3.
 
 ## Consecințe și limite
 

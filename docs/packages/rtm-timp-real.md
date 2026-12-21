@@ -1,7 +1,8 @@
 # Pachetul RTM — Colaborare în timp real
 
-> Stare: **M1 – analiză și alternative**. Implementare și dovezi: M2/M3.
-> Decizie: [ADR-0001](../adr/0001-rtm-transport-si-reconciliere.md)
+> Stare: **M2 – gateway implementat și verificat** (RTM-1..RTM-7 trec). M3: interfața SPA conectată și testul de încărcare.
+> Decizie: [ADR-0001](../adr/0001-rtm-transport-si-reconciliere.md) · Gateway: [`server/src/realtime.js`](../../server/src/realtime.js) ·
+> Teste: [`server/tests/realtime.test.js`](../../server/tests/realtime.test.js), [`server/tests/rtm.test.js`](../../server/tests/rtm.test.js)
 
 ## 1. Cerința injectată, aplicată temei
 
@@ -43,7 +44,7 @@
 - La `connect` (inclusiv reconectare) clientul reintră automat în camerele active și primește `snapshot`; dacă `snapshot.version ≥ lastSeq`, starea este înlocuită, `needsResync` devine `false` și istoricul este completat cu `GET /api/auctions/:id/bids?afterSeq=lastSeq`; un instantaneu cu `version < lastSeq` este ignorat.
 - SSE (C) rămâne alternativa principală; ADR-ul documentează de ce nu a fost ales.
 
-## 5. Verificări obligatorii planificate
+## 5. Verificări obligatorii (M2: toate trec — rezultatele sunt în [ADR-0001](../adr/0001-rtm-transport-si-reconciliere.md#experiment--test-rezultate-m2))
 
 | ID | Scenariu | Dovadă așteptată |
 |---|---|---|
@@ -55,9 +56,19 @@
 | RTM-6 | Client emite `bid:accepted` / `bid:place` falsificat | ignorat; nicio modificare în DB, niciun broadcast |
 | RTM-7 | Ofertă respinsă (`409`) | niciun eveniment emis (I3) |
 
-Instrumente: test de integrare cu `socket.io-client` (în `node:test`), script `load/rtm-clients.js` pentru 20 clienți și
-măsurarea întârzierii, scenariu Artillery cu motorul Socket.IO pentru testul comun de încărcare, Playwright pentru E2E
-(două contexte de browser).
+Instrumente M2: teste de integrare cu `socket.io-client` în `node:test` — 20 de clienți reali conectați la serverul
+HTTP pornit în test, cu reducerul din client și măsurarea întârzierii `commit → recepție`. M3: scenariu Artillery cu
+motorul Socket.IO pentru testul comun de încărcare și Playwright pentru E2E (două contexte de browser).
+
+### Cum se demonstrează
+
+```bash
+node --test server/tests/realtime.test.js server/tests/rtm.test.js   # RTM-1..RTM-7, cu întârzierile în diagnostic
+```
+
+Manual (după `npm run seed` și `npm run dev:server`): doi clienți `socket.io-client` autentificați cu cookie-ul primit
+la `POST /api/auth/login` intră cu `auction:join` în aceeași licitație; o ofertă trimisă prin `POST /api/auctions/:id/bids`
+apare la ambii ca `bid:accepted`, cu același `seq`.
 
 ## 6. Limite cunoscute
 
