@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { systemClock } from "./clock.js";
 import { AppError, createErrorHandler, notFound } from "./errors.js";
 import { createAuthRouter } from "./routes/auth-router.js";
+import { createItemsRouter } from "./routes/items-router.js";
 
 // Creează aplicația Express fără a porni serverul, ca să poată fi testată cu supertest.
 export function createApp({
@@ -45,6 +46,7 @@ export function createApp({
   });
 
   app.use("/api/auth", createAuthRouter({ db, jwtSecret, bcryptCost, secureCookies, loginLimit }));
+  app.use("/api/items", createItemsRouter({ db, jwtSecret }));
 
   app.use("/api", (_req, _res, next) => next(notFound()));
 

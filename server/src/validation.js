@@ -50,3 +50,45 @@ export function readId(value) {
   }
   return Number(value);
 }
+
+// Parametrii din query string sosesc ca text. Respingem parametrii necunoscuți și pe cei repetați
+// (?page=1&page=2 ar deveni o listă), ca în seminarul 6.
+export function checkQuery(query, allowedParams) {
+  for (const [name, value] of Object.entries(query)) {
+    if (!allowedParams.includes(name)) {
+      throw badRequest(`Parametrul ${name} nu este permis.`, { param: name });
+    }
+    if (typeof value !== "string") {
+      throw badRequest(`Parametrul ${name} trebuie să apară o singură dată.`, { param: name });
+    }
+  }
+  return query;
+}
+
+export function readQueryInteger(query, name, { min, max, defaultValue }) {
+  if (query[name] === undefined) return defaultValue;
+  const value = query[name];
+  if (!/^-?[0-9]{1,10}$/.test(value) || Number(value) < min || Number(value) > max) {
+    throw badRequest(`Parametrul ${name} trebuie să fie un număr întreg între ${min} și ${max}.`, { param: name, min, max });
+  }
+  return Number(value);
+}
+
+export function readQueryChoice(query, name, choices) {
+  if (query[name] === undefined) return undefined;
+  if (!choices.includes(query[name])) {
+    throw badRequest(`Parametrul ${name} trebuie să fie unul dintre: ${choices.join(", ")}.`, { param: name, allowed: choices });
+  }
+  return query[name];
+}
+
+// Paginare: implicit pagina 1, câte 12 elemente; cel mult 50 pe pagină (docs/requirements.md AC5.1).
+export function readPagination(query) {
+  const page = readQueryInteger(query, "page", { min: 1, max: 100_000, defaultValue: 1 });
+  const limit = readQueryInteger(query, "limit", { min: 1, max: 50, defaultValue: 12 });
+  return { page, limit, offset: (page - 1) * limit };
+}
+
+export function pageMeta({ page, limit }, total) {
+  return { page, limit, total, totalPages: Math.ceil(total / limit) };
+}
