@@ -5,6 +5,7 @@ import { systemClock } from "./clock.js";
 import { assertProductionConfig, config } from "./config.js";
 import { createDatabase } from "./db.js";
 import { createRatesService } from "./rates.js";
+import { createRealtime } from "./realtime.js";
 import { createScheduler } from "./scheduler.js";
 
 assertProductionConfig();
@@ -14,7 +15,7 @@ if (!config.jwtSecret) {
 }
 
 const db = await createDatabase({ storage: config.databaseFile });
-// magistrala de evenimente folosită de rute și de planificator
+// magistrala de evenimente folosită de rute, planificator și Socket.IO
 const events = new EventEmitter();
 // serviciul pentru cursul valutar (simulator sau Frankfurter)
 const rates = createRatesService({ provider: config.ratesProvider, baseUrl: config.ratesBaseUrl, clock: systemClock });
@@ -28,6 +29,8 @@ const app = createApp({
 });
 
 const server = http.createServer(app);
+// Socket.IO pe același server HTTP, cu același cookie ca API-ul
+const realtime = createRealtime({ httpServer: server, db, clock: systemClock, events, jwtSecret: config.jwtSecret });
 
 // planificatorul pornește; primul tick închide licitațiile expirate cât timp serverul a fost oprit
 const scheduler = createScheduler({ db, clock: systemClock, events });
@@ -43,7 +46,7 @@ async function shutdown() {
   if (closing) return;
   closing = true;
   scheduler.stop();
-  server.close();
+  await realtime.close(); // închide și serverul HTTP
   await db.close();
   process.exit(0);
 }
