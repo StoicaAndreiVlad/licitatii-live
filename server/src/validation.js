@@ -92,3 +92,12 @@ export function readPagination(query) {
 export function pageMeta({ page, limit }, total) {
   return { page, limit, total, totalPages: Math.ceil(total / limit) };
 }
+
+// Dată calendaristică trimisă ca text ISO 8601, ex. "2026-12-01T18:00:00.000Z".
+export function readDate(value, field) {
+  const date = typeof value === "string" ? new Date(value) : new Date(Number.NaN);
+  if (Number.isNaN(date.getTime())) {
+    throw badRequest(`Câmpul ${field} trebuie să fie o dată ISO 8601 validă.`, { field });
+  }
+  return date;
+}

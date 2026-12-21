@@ -43,3 +43,20 @@ export const canSeeAuction = (auction, user) => auction.status !== "DRAFT" || us
 export async function findAuction(db, id) {
   return db.models.Auction.findByPk(id, { include: AUCTION_INCLUDE });
 }
+
+// Evenimentul live trimis la fiecare schimbare de stare (docs/architecture.md §6, „auction:status”).
+// seq = version după schimbare (R11), ca reducerul din client să poată ordona evenimentele.
+export function statusEvent(auction, now) {
+  const view = auctionView(auction);
+  return {
+    auctionId: view.id,
+    seq: view.version,
+    status: view.status,
+    outcome: view.outcome,
+    winner: view.winner,
+    currentPrice: view.currentPrice,
+    startsAt: view.startsAt,
+    endsAt: view.endsAt,
+    serverTime: now.toISOString(),
+  };
+}

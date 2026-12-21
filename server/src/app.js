@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import cookieParser from "cookie-parser";
@@ -10,6 +11,8 @@ import { createAuthRouter } from "./routes/auth-router.js";
 import { createItemsRouter } from "./routes/items-router.js";
 
 // Creează aplicația Express fără a porni serverul, ca să poată fi testată cu supertest.
+// `events` anunță schimbările salvate ale licitațiilor („auction:status”, „bid:accepted”);
+// gateway-ul în timp real le ascultă și le trimite clienților.
 export function createApp({
   db,
   clock = systemClock,
@@ -19,6 +22,7 @@ export function createApp({
   bcryptCost = 12,
   secureCookies = false,
   loginLimit = 10,
+  events = new EventEmitter(),
 }) {
   const app = express();
   app.disable("x-powered-by");
@@ -48,7 +52,7 @@ export function createApp({
 
   app.use("/api/auth", createAuthRouter({ db, jwtSecret, bcryptCost, secureCookies, loginLimit }));
   app.use("/api/items", createItemsRouter({ db, jwtSecret }));
-  app.use("/api/auctions", createAuctionsRouter({ db, clock, jwtSecret }));
+  app.use("/api/auctions", createAuctionsRouter({ db, clock, events, jwtSecret }));
 
   app.use("/api", (_req, _res, next) => next(notFound()));
 
