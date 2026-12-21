@@ -8,6 +8,7 @@ import { systemClock } from "./clock.js";
 import { AppError, createErrorHandler, notFound } from "./errors.js";
 import { createAuctionsRouter } from "./routes/auctions-router.js";
 import { createAuthRouter } from "./routes/auth-router.js";
+import { createBidsRouter } from "./routes/bids-router.js";
 import { createItemsRouter } from "./routes/items-router.js";
 
 // Creează aplicația Express fără a porni serverul, ca să poată fi testată cu supertest.
@@ -52,6 +53,8 @@ export function createApp({
 
   app.use("/api/auth", createAuthRouter({ db, jwtSecret, bcryptCost, secureCookies, loginLimit }));
   app.use("/api/items", createItemsRouter({ db, jwtSecret }));
+  // Ruta ofertelor este montată înaintea celei a licitațiilor, ca /api/auctions/:id/bids să ajungă direct aici.
+  app.use("/api/auctions/:auctionId/bids", createBidsRouter({ db, clock, events, jwtSecret }));
   app.use("/api/auctions", createAuctionsRouter({ db, clock, events, jwtSecret }));
 
   app.use("/api", (_req, _res, next) => next(notFound()));
