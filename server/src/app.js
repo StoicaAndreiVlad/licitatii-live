@@ -10,6 +10,7 @@ import { createAuctionsRouter } from "./routes/auctions-router.js";
 import { createAuthRouter } from "./routes/auth-router.js";
 import { createBidsRouter } from "./routes/bids-router.js";
 import { createItemsRouter } from "./routes/items-router.js";
+import { createMeRouter } from "./routes/me-router.js";
 
 // Creează aplicația Express fără a porni serverul, ca să poată fi testată cu supertest.
 // `events` anunță schimbările salvate ale licitațiilor („auction:status”, „bid:accepted”);
@@ -56,6 +57,7 @@ export function createApp({
   // Ruta ofertelor este montată înaintea celei a licitațiilor, ca /api/auctions/:id/bids să ajungă direct aici.
   app.use("/api/auctions/:auctionId/bids", createBidsRouter({ db, clock, events, jwtSecret }));
   app.use("/api/auctions", createAuctionsRouter({ db, clock, events, jwtSecret }));
+  app.use("/api/me", createMeRouter({ db, jwtSecret }));
 
   app.use("/api", (_req, _res, next) => next(notFound()));
 
