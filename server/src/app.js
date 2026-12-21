@@ -5,6 +5,7 @@ import express from "express";
 import helmet from "helmet";
 import { systemClock } from "./clock.js";
 import { AppError, createErrorHandler, notFound } from "./errors.js";
+import { createAuctionsRouter } from "./routes/auctions-router.js";
 import { createAuthRouter } from "./routes/auth-router.js";
 import { createItemsRouter } from "./routes/items-router.js";
 
@@ -47,6 +48,7 @@ export function createApp({
 
   app.use("/api/auth", createAuthRouter({ db, jwtSecret, bcryptCost, secureCookies, loginLimit }));
   app.use("/api/items", createItemsRouter({ db, jwtSecret }));
+  app.use("/api/auctions", createAuctionsRouter({ db, clock, jwtSecret }));
 
   app.use("/api", (_req, _res, next) => next(notFound()));
 

@@ -3,6 +3,7 @@
 
 import { Router } from "express";
 import { ForeignKeyConstraintError, Op } from "sequelize";
+import { AUCTION_INCLUDE, auctionView } from "../auction-view.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { CATEGORIES } from "../models/index.js";
@@ -91,7 +92,10 @@ export function createItemsRouter({ db, jwtSecret }) {
   router.get("/:id", async (req, res) => {
     const item = await db.models.Item.findByPk(readId(req.params.id));
     if (!item) throw notFound("Obiectul nu există.");
-    res.json({ data: { item: itemView(item) } });
+    // Licitația curentă a obiectului (cel mult una nefinalizată, I7); licitatorii nu văd DRAFT.
+    const statuses = req.user.role === "admin" ? ["DRAFT", "SCHEDULED", "ACTIVE"] : ["SCHEDULED", "ACTIVE"];
+    const current = await db.models.Auction.findOne({ where: { itemId: item.id, status: statuses }, include: AUCTION_INCLUDE });
+    res.json({ data: { item: itemView(item), currentAuction: current ? auctionView(current) : null } });
   });
 
   router.post("/", onlyAdmin, async (req, res) => {
